@@ -1,0 +1,68 @@
+openapi: 3.0.3
+info:
+  title: Market Payments API
+  version: 1.0.0
+  description: Single-account educational payment service. All amounts are whole rubles.
+servers:
+  - url: http://localhost:8081
+paths:
+  /balance:
+    get:
+      tags: [Payments]
+      operationId: getBalance
+      summary: Read the current balance
+      responses:
+        '200':
+          description: Current balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceResponse'
+  /payments:
+    post:
+      tags: [Payments]
+      operationId: pay
+      summary: Debit the account if sufficient funds are available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+      responses:
+        '200':
+          description: Payment decision and remaining balance (unchanged on decline)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: Invalid payment amount or request
+components:
+  schemas:
+    BalanceResponse:
+      type: object
+      required: [balance]
+      properties:
+        balance:
+          type: integer
+          format: int64
+          minimum: 0
+    PaymentRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 0
+    PaymentResponse:
+      type: object
+      required: [approved, balance]
+      properties:
+        approved:
+          type: boolean
+        balance:
+          type: integer
+          format: int64
+          minimum: 0

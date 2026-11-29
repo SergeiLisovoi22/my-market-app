@@ -1,5 +1,28 @@
 services:
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  payment:
+    build: ./payment-service
+    ports:
+      - "8081:8081"
+    environment:
+      PAYMENT_INITIAL_BALANCE: ${PAYMENT_INITIAL_BALANCE:-100000}
   market:
-    build: .
+    build: ./market-app
     ports:
       - "8080:8080"
+    environment:
+      REDIS_HOST: redis
+      PAYMENT_BASE_URL: http://payment:8081
+    depends_on:
+      redis:
+        condition: service_healthy
+      payment:
+        condition: service_started
