@@ -44,14 +44,14 @@ class ItemRepositoryR2dbcTest {
 
     @Test void databaseRejectsInvalidCartQuantity() {
         var product = repository.save(new ItemEntity("Мяч", "Описание", "images/ball.svg", 100)).block();
-        StepVerifier.create(database.sql("INSERT INTO cart_lines (item_id, count) VALUES (:id, 0)")
+        StepVerifier.create(database.sql("INSERT INTO cart_lines (username, item_id, count) VALUES ('alice', :id, 0)")
                 .bind("id", product.getId()).fetch().rowsUpdated())
                 .expectError(DataIntegrityViolationException.class).verify();
     }
 
     @Test void databaseRejectsNegativeOrderTotal() {
         StepVerifier.create(database.sql("""
-                INSERT INTO purchase_orders (total_sum, created_at) VALUES (-1, CURRENT_TIMESTAMP)
+                INSERT INTO purchase_orders (username, total_sum, created_at) VALUES ('alice', -1, CURRENT_TIMESTAMP)
                 """).fetch().rowsUpdated())
                 .expectError(DataIntegrityViolationException.class).verify();
     }

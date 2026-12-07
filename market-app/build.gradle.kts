@@ -8,6 +8,8 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webflux")
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    implementation("org.springframework.boot:spring-boot-starter-oauth2-client")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("org.springframework.boot:spring-boot-starter-data-r2dbc")
     implementation("org.springframework.boot:spring-boot-starter-data-redis-reactive")
@@ -17,6 +19,7 @@ dependencies {
     runtimeOnly("io.r2dbc:r2dbc-h2")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("io.projectreactor:reactor-test")
+    testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.jsoup:jsoup:1.18.3")
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

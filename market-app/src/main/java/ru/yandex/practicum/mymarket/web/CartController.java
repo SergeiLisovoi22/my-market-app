@@ -16,13 +16,13 @@ public class CartController {
     public CartController(CartService cart, PaymentService payment) { this.cart = cart; this.payment = payment; }
 
     @GetMapping({"/cart", "/cart/items"})
-    public Mono<String> show(Model model) {
-        return cart.getCart().flatMap(dto -> {
+    public Mono<String> show(Model model, ServerWebExchange exchange) {
+        return CurrentUser.required(exchange).flatMap(username -> cart.getCart(username).flatMap(dto -> {
             model.addAttribute("items", dto.items());
             model.addAttribute("total", dto.total());
             model.addAttribute("canBuy", false);
             if (dto.items().isEmpty()) return Mono.just("cart");
-            return payment.balance().map(balance -> {
+            return payment.balance(username).map(balance -> {
                 model.addAttribute("balance", balance);
                 model.addAttribute("canBuy", balance >= dto.total());
                 if (balance < dto.total()) model.addAttribute("paymentError", "Недостаточно средств на балансе");
@@ -31,13 +31,13 @@ public class CartController {
                 model.addAttribute("paymentError", error.getMessage());
                 return Mono.just("cart");
             });
-        });
+        }));
     }
 
     @PostMapping("/cart/items")
     public Mono<String> change(ServerWebExchange exchange) {
         return exchange.getFormData()
-                .flatMap(form -> cart.change(FormValues.longValue(form, "id"), FormValues.action(form)))
+                .flatMap(form -> CurrentUser.required(exchange).flatMap(username -> cart.change(username, FormValues.longValue(form, "id"), FormValues.action(form))))
                 .thenReturn("redirect:/cart/items");
     }
 }

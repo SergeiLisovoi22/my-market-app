@@ -1,17 +1,32 @@
 openapi: 3.0.3
 info:
   title: Market Payments API
-  version: 1.0.0
-  description: Single-account educational payment service. All amounts are whole rubles.
+  version: 2.0.0
+  description: Per-account educational payment service. Client identity is validated using OAuth2. All amounts are whole rubles.
 servers:
   - url: http://localhost:8081
+security:
+  - serviceOAuth: []
 paths:
   /balance:
     get:
       tags: [Payments]
       operationId: getBalance
       summary: Read the current balance
+      parameters:
+        - name: accountId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9_-]{1,64}$'
       responses:
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Client not allowed
+        '400':
+          description: Invalid or missing account id
         '200':
           description: Current balance
           content:
@@ -30,6 +45,10 @@ paths:
             schema:
               $ref: '#/components/schemas/PaymentRequest'
       responses:
+        '401':
+          description: Missing or invalid access token
+        '403':
+          description: Client not allowed
         '200':
           description: Payment decision and remaining balance (unchanged on decline)
           content:
@@ -39,6 +58,13 @@ paths:
         '400':
           description: Invalid payment amount or request
 components:
+  securitySchemes:
+    serviceOAuth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: http://localhost:8082/realms/market/protocol/openid-connect/token
+          scopes: {}
   schemas:
     BalanceResponse:
       type: object
@@ -50,8 +76,11 @@ components:
           minimum: 0
     PaymentRequest:
       type: object
-      required: [amount]
+      required: [accountId, amount]
       properties:
+        accountId:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]{1,64}$'
         amount:
           type: integer
           format: int64

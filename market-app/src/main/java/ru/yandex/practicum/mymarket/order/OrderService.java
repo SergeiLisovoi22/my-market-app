@@ -32,25 +32,25 @@ public class OrderService {
         this.cart = cart; this.lock = lock; this.tx = tx; this.payment = payment;
     }
 
-    public Mono<Long> checkout() {
-        return lock.lock()
-                .then(Mono.defer(cart::getCartFromDatabase))
+    public Mono<Long> checkout(String username) {
+        return lock.lock(username)
+                .then(Mono.defer(() -> cart.getCartFromDatabase(username)))
                 .flatMap(snapshot -> {
                     if (snapshot.items().isEmpty()) return Mono.error(new EmptyCartException());
-                    return orders.save(new PurchaseOrder(snapshot.total()))
+                    return orders.save(new PurchaseOrder(username, snapshot.total()))
                             .flatMap(saved -> orderLines.saveAll(Flux.fromIterable(snapshot.items())
                                     .map(item -> new OrderLine(saved.getId(), item.id(), item.title(),
                                             item.price(), item.count(), item.imgPath())))
-                                    .then(cartLines.deleteAll())
+                                    .then(cartLines.deleteByUsername(username))
                                     // Debit last, after local writes, before commit. Decline rolls back all writes.
-                                    .then(Mono.defer(() -> payment.pay(snapshot.total())))
+                                    .then(Mono.defer(() -> payment.pay(username, snapshot.total())))
                                     .thenReturn(saved.getId()));
                 })
                 .as(tx::transactional);
     }
 
-    public Mono<List<OrderDto>> list() {
-        return orders.findAllByOrderByIdDesc().collectList()
+    public Mono<List<OrderDto>> list(String username) {
+        return orders.findAllByUsernameOrderByIdDesc(username).collectList()
                 .flatMap(all -> {
                     if (all.isEmpty()) return Mono.just(List.of());
                     List<Long> ids = all.stream().map(PurchaseOrder::getId).toList();
@@ -70,8 +70,8 @@ public class OrderService {
         return total;
     }
 
-    public Mono<OrderDto> get(long id) {
-        return orders.findById(id)
+    public Mono<OrderDto> get(String username, long id) {
+        return orders.findByIdAndUsername(id, username)
                 .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Заказ не найден")))
                 .flatMap(this::toDto);
     }

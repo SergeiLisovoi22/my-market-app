@@ -15,17 +15,17 @@ public class PaymentService {
         this.api = api; this.timeout = timeout;
     }
 
-    public Mono<Long> balance() {
-        return Mono.defer(api::getBalance).timeout(timeout)
+    public Mono<Long> balance(String username) {
+        return Mono.defer(() -> api.getBalance(username)).timeout(timeout)
                 .filter(result -> result.getBalance() != null && result.getBalance() >= 0)
                 .map(result -> result.getBalance())
                 .switchIfEmpty(Mono.error(unavailable()))
                 .onErrorMap(error -> !(error instanceof PaymentException), error -> unavailable());
     }
 
-    public Mono<Void> pay(long amount) {
+    public Mono<Void> pay(String username, long amount) {
         // Never retry a debit automatically: a timeout does not prove that the debit failed.
-        return Mono.defer(() -> api.pay(new PaymentRequest().amount(amount))).timeout(timeout)
+        return Mono.defer(() -> api.pay(new PaymentRequest().accountId(username).amount(amount))).timeout(timeout)
                 .filter(result -> result.getApproved() != null && result.getBalance() != null && result.getBalance() >= 0)
                 .switchIfEmpty(Mono.error(unavailable()))
                 .onErrorMap(error -> !(error instanceof PaymentException), error -> unavailable())

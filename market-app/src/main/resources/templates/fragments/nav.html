@@ -5,10 +5,16 @@
     <div class="col">
         <div class="hstack gap-3">
             <h2><span class="badge text-bg-success">Витрина магазина</span></h2>
-            <a th:href="@{/orders}" class="btn btn-secondary ms-auto">Заказы</a>
-            <a th:href="@{/cart/items}" class="btn btn-secondary">Корзина</a>
+            <a th:if="${!buyer.isEmpty()}" th:href="@{/orders}" class="btn btn-secondary ms-auto">Заказы</a>
+            <a th:if="${!buyer.isEmpty()}" th:href="@{/cart/items}" class="btn btn-secondary">Корзина</a>
             <a th:href="@{/items}" class="btn btn-secondary">Главная</a>
-            <a th:href="@{/admin/items/import}" class="btn btn-outline-secondary">Импорт CSV</a>
+            <a th:if="${!buyer.isEmpty()}" th:href="@{/admin/items/import}" class="btn btn-outline-secondary">Импорт CSV</a>
+            <a th:if="${buyer.isEmpty()}" th:href="@{/login}" class="btn btn-primary ms-auto">Войти</a>
+            <span th:if="${!buyer.isEmpty()}" th:text="${buyer}" class="buyer-name"></span>
+            <form th:if="${!buyer.isEmpty()}" method="post" action="/logout">
+                <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
+                <button class="btn btn-outline-danger" type="submit">Выйти</button>
+            </form>
         </div>
     </div>
 </div>

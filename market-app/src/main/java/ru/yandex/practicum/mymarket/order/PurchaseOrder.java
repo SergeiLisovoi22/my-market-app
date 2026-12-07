@@ -8,11 +8,13 @@ import org.springframework.data.relational.core.mapping.Table;
 @Table("purchase_orders")
 public class PurchaseOrder {
     @Id private Long id;
+    private String username;
     @Column("total_sum") private long totalSum;
     @Column("created_at") private LocalDateTime createdAt;
 
     public PurchaseOrder() { }
-    public PurchaseOrder(long totalSum) { this.totalSum = totalSum; this.createdAt = LocalDateTime.now(); }
+    public PurchaseOrder(String username, long totalSum) { this.username = username; this.totalSum = totalSum; this.createdAt = LocalDateTime.now(); }
+    public String getUsername() { return username; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public long getTotalSum() { return totalSum; }

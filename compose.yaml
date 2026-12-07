@@ -8,21 +8,42 @@ services:
       interval: 3s
       timeout: 2s
       retries: 10
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.8
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://localhost:8082
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-local-demo
+    ports:
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - ./keycloak/market-realm.json:/opt/keycloak/data/import/market-realm.json:ro
   payment:
     build: ./payment-service
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       PAYMENT_INITIAL_BALANCE: ${PAYMENT_INITIAL_BALANCE:-100000}
+      OAUTH_ISSUER_URI: http://localhost:8082/realms/market
+      OAUTH_JWKS_URI: http://keycloak:8080/realms/market/protocol/openid-connect/certs
+    depends_on:
+      keycloak:
+        condition: service_started
   market:
     build: ./market-app
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       REDIS_HOST: redis
       PAYMENT_BASE_URL: http://payment:8081
+      OAUTH_TOKEN_URI: http://keycloak:8080/realms/market/protocol/openid-connect/token
+      PAYMENT_CLIENT_SECRET: ${PAYMENT_CLIENT_SECRET:-market-local-demo-secret}
     depends_on:
       redis:
         condition: service_healthy
+      keycloak:
+        condition: service_started
       payment:
         condition: service_started
