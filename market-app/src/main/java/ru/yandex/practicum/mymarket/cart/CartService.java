@@ -27,13 +27,13 @@ public class CartService {
         this.lines = lines; this.items = items; this.lock = lock; this.tx = tx; this.cache = cache;
     }
 
-    public Mono<CartDto> getCart() { return readCart(true); }
+    public Mono<CartDto> getCart(String username) { return readCart(username, true); }
 
     // Never use a potentially stale price for checkout or transactional validation.
-    public Mono<CartDto> getCartFromDatabase() { return readCart(false); }
+    public Mono<CartDto> getCartFromDatabase(String username) { return readCart(username, false); }
 
-    private Mono<CartDto> readCart(boolean cached) {
-        return lines.findAllByOrderByIdAsc().collectList()
+    private Mono<CartDto> readCart(String username, boolean cached) {
+        return lines.findAllByUsernameOrderByIdAsc(username).collectList()
                 .flatMap(cartLines -> {
                     if (cartLines.isEmpty()) return Mono.just(new CartDto(List.of(), 0));
                     List<Long> ids = cartLines.stream().map(CartLine::getItemId).toList();
@@ -53,19 +53,21 @@ public class CartService {
                 });
     }
 
-    public Mono<Map<Long, Integer>> quantities() {
-        return lines.findAll().collectMap(CartLine::getItemId, CartLine::getCount);
+    public Mono<Map<Long, Integer>> quantities(String username) {
+        if (username.isEmpty()) return Mono.just(Map.of());
+        return lines.findAllByUsernameOrderByIdAsc(username).collectMap(CartLine::getItemId, CartLine::getCount);
     }
 
-    public Mono<Void> change(long itemId, CartAction action) {
-        return lock.lock()
-                .then(lines.findByItemId(itemId)
+    public Mono<Void> change(String username, long itemId, CartAction action) {
+        return lock.lock(username)
+                .then(Mono.defer(() -> lock.ensureNoPendingCheckout(username)))
+                .then(lines.findByUsernameAndItemId(username, itemId)
                         .flatMap(line -> updateExisting(line, action).thenReturn(true))
                         .defaultIfEmpty(false)
                         .flatMap(existed -> !existed && action == CartAction.PLUS
-                                ? addNew(itemId) : Mono.empty()))
+                                ? addNew(username, itemId) : Mono.empty()))
                 // Если общая стоимость вышла за допустимые границы, откатить изменение.
-                .then(Mono.defer(this::getCartFromDatabase))
+                .then(Mono.defer(() -> getCartFromDatabase(username)))
                 .then()
                 .as(tx::transactional);
     }
@@ -91,12 +93,12 @@ public class CartService {
                 }).then();
     }
 
-    private Mono<Void> addNew(long itemId) {
+    private Mono<Void> addNew(String username, long itemId) {
         return items.findById(itemId)
                 .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Товар не найден")))
                 .flatMap(item -> {
                     Money.lineTotal(item.getPrice(), 1);
-                    return lines.save(new CartLine(itemId, 1));
+                    return lines.save(new CartLine(username, itemId, 1));
                 }).then();
     }
 }

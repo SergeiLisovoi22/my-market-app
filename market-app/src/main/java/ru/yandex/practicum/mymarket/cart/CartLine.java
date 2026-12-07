@@ -7,11 +7,13 @@ import org.springframework.data.relational.core.mapping.Table;
 @Table("cart_lines")
 public class CartLine {
     @Id private Long id;
+    private String username;
     @Column("item_id") private long itemId;
     private int count;
 
     public CartLine() { }
-    public CartLine(long itemId, int count) { this.itemId = itemId; this.count = count; }
+    public CartLine(String username, long itemId, int count) { this.username = username; this.itemId = itemId; this.count = count; }
+    public String getUsername() { return username; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public long getItemId() { return itemId; }

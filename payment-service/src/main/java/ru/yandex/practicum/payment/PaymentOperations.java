@@ -17,8 +17,9 @@ public class PaymentOperations implements PaymentsApiDelegate {
     public PaymentOperations(BalanceService service) { this.service = service; }
 
     @Override
-    public Mono<ResponseEntity<BalanceResponse>> getBalance(ServerWebExchange exchange) {
-        return service.balance().map(value -> ResponseEntity.ok(new BalanceResponse().balance(value)));
+    public Mono<ResponseEntity<BalanceResponse>> getBalance(String accountId, ServerWebExchange exchange) {
+        return service.balance(accountId).onErrorMap(IllegalArgumentException.class, error ->
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, error.getMessage())).map(value -> ResponseEntity.ok(new BalanceResponse().balance(value)));
     }
 
     @Override
@@ -28,7 +29,11 @@ public class PaymentOperations implements PaymentsApiDelegate {
                     if (body.getAmount() == null || body.getAmount() < 0) {
                         return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid amount"));
                     }
-                    return service.pay(body.getAmount());
+                    return service.pay(body.getOperationId(), body.getAccountId(), body.getAmount())
+                            .onErrorMap(PaymentConflictException.class, error ->
+                                    new ResponseStatusException(HttpStatus.CONFLICT, error.getMessage()))
+                            .onErrorMap(IllegalArgumentException.class, error ->
+                                    new ResponseStatusException(HttpStatus.BAD_REQUEST, error.getMessage()));
                 })
                 .map(result -> ResponseEntity.ok(new PaymentResponse().approved(result.approved()).balance(result.balance())));
     }

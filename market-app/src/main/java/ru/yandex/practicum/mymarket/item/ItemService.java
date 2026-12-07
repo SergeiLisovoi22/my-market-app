@@ -17,7 +17,7 @@ public class ItemService {
         this.cart = cart;
     }
 
-    public Mono<ItemPage> list(String search, String sort, int pageNumber, int pageSize) {
+    public Mono<ItemPage> list(String username, String search, String sort, int pageNumber, int pageSize) {
         String requestedSort = sort == null ? "NO" : sort.toUpperCase();
         String validSort = List.of("NO", "ALPHA", "PRICE").contains(requestedSort) ? requestedSort : "NO";
         int size = List.of(2, 5, 10, 20, 50, 100).contains(pageSize) ? pageSize : 5;
@@ -27,7 +27,7 @@ public class ItemService {
             return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Указан слишком большой номер страницы"));
         }
         String query = search == null ? "" : search.trim();
-        return Mono.zip(items.page(query, validSort, size, offset), cart.quantities())
+        return Mono.zip(items.page(query, validSort, size, offset), cart.quantities(username))
                 .map(tuple -> {
                     List<ItemDto> flat = tuple.getT1().products().stream()
                             .map(item -> ItemDto.from(item.entity(), tuple.getT2().getOrDefault(item.id(), 0)))
@@ -38,10 +38,10 @@ public class ItemService {
                 });
     }
 
-    public Mono<ItemDto> get(long id) {
+    public Mono<ItemDto> get(String username, long id) {
         return Mono.zip(items.findById(id)
                         .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Товар не найден"))),
-                        cart.quantities())
+                        cart.quantities(username))
                 .map(tuple -> ItemDto.from(tuple.getT1(), tuple.getT2().getOrDefault(id, 0)));
     }
 }

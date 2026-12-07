@@ -17,23 +17,24 @@ class OrderBatchReadTest {
         OrderRepository orders = mock(OrderRepository.class);
         OrderLineRepository lines = mock(OrderLineRepository.class);
         OrderService service = new OrderService(orders, lines, mock(CartLineRepository.class),
-                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class));
-        PurchaseOrder older = new PurchaseOrder(200);
+                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class),
+                mock(CheckoutAttemptRepository.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        PurchaseOrder older = new PurchaseOrder("alice", 200, "older");
         older.setId(1L);
-        PurchaseOrder newer = new PurchaseOrder(650);
+        PurchaseOrder newer = new PurchaseOrder("alice", 650, "newer");
         newer.setId(2L);
-        when(orders.findAllByOrderByIdDesc()).thenReturn(Flux.just(newer, older));
+        when(orders.findAllByUsernameOrderByIdDesc("alice")).thenReturn(Flux.just(newer, older));
         when(lines.findByOrderIds(List.of(2L, 1L))).thenReturn(Flux.just(
                 new OrderLine(1L, 10L, "Мяч", 100, 2, "images/ball.svg"),
                 new OrderLine(2L, 20L, "Кепка", 250, 1, "images/cap-red.svg"),
                 new OrderLine(2L, 30L, "Зонт", 200, 2, "images/umbrella.svg")));
-        StepVerifier.create(service.list()).assertNext(all -> {
+        StepVerifier.create(service.list("alice")).assertNext(all -> {
             assertThat(all).extracting(OrderDto::id).containsExactly(2L, 1L);
             assertThat(all.get(0).items()).extracting(OrderItemDto::id).containsExactly(20L, 30L);
             assertThat(all.get(1).items()).extracting(OrderItemDto::id).containsExactly(10L);
             assertThat(service.totalOfOrders(all)).isEqualTo(850);
         }).verifyComplete();
-        verify(orders).findAllByOrderByIdDesc();
+        verify(orders).findAllByUsernameOrderByIdDesc("alice");
         verify(lines).findByOrderIds(List.of(2L, 1L));
         verifyNoMoreInteractions(lines);
     }
@@ -42,9 +43,10 @@ class OrderBatchReadTest {
         OrderRepository orders = mock(OrderRepository.class);
         OrderLineRepository lines = mock(OrderLineRepository.class);
         OrderService service = new OrderService(orders, lines, mock(CartLineRepository.class),
-                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class));
-        when(orders.findAllByOrderByIdDesc()).thenReturn(Flux.empty());
-        StepVerifier.create(service.list()).assertNext(all -> assertThat(all).isEmpty()).verifyComplete();
+                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class),
+                mock(CheckoutAttemptRepository.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        when(orders.findAllByUsernameOrderByIdDesc("alice")).thenReturn(Flux.empty());
+        StepVerifier.create(service.list("alice")).assertNext(all -> assertThat(all).isEmpty()).verifyComplete();
         verifyNoInteractions(lines);
     }
 }

@@ -20,8 +20,8 @@ public class ItemsController {
                              @RequestParam(defaultValue = "NO") String sort,
                              @RequestParam(defaultValue = "1") int pageNumber,
                              @RequestParam(defaultValue = "5") int pageSize,
-                             Model model) {
-        return items.list(search, sort, pageNumber, pageSize)
+                             Model model, ServerWebExchange exchange) {
+        return CurrentUser.name(exchange).flatMap(username -> items.list(username, search, sort, pageNumber, pageSize))
                 .map(page -> {
                     model.addAttribute("items", page.items());
                     model.addAttribute("search", page.search());
@@ -45,13 +45,13 @@ public class ItemsController {
                     .queryParam("search", "{search}").queryParam("sort", "{sort}")
                     .queryParam("pageNumber", pageNumber).queryParam("pageSize", pageSize)
                     .encode().buildAndExpand(search, sort).toUriString();
-            return cart.change(id, action).thenReturn("redirect:" + url);
+            return CurrentUser.required(exchange).flatMap(username -> cart.change(username, id, action)).thenReturn("redirect:" + url);
         });
     }
 
     @GetMapping("/items/{id}")
-    public Mono<String> detail(@PathVariable long id, Model model) {
-        return items.get(id).map(item -> {
+    public Mono<String> detail(@PathVariable long id, Model model, ServerWebExchange exchange) {
+        return CurrentUser.name(exchange).flatMap(username -> items.get(username, id)).map(item -> {
             model.addAttribute("item", item);
             return "item";
         });
@@ -60,7 +60,7 @@ public class ItemsController {
     @PostMapping("/items/{id}")
     public Mono<String> changeFromDetail(@PathVariable long id, ServerWebExchange exchange) {
         return exchange.getFormData()
-                .flatMap(form -> cart.change(id, FormValues.action(form)))
+                .flatMap(form -> CurrentUser.required(exchange).flatMap(username -> cart.change(username, id, FormValues.action(form))))
                 .thenReturn("redirect:/items/" + id);
     }
 }
