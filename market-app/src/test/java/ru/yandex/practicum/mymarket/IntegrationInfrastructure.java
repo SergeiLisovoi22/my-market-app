@@ -2,6 +2,11 @@ package ru.yandex.practicum.mymarket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import okhttp3.mockwebserver.Dispatcher;
@@ -21,6 +26,26 @@ abstract class IntegrationInfrastructure {
     static final AtomicLong AUTHORIZED_REQUESTS = new AtomicLong();
     static final AtomicBoolean AVAILABLE = new AtomicBoolean(true);
     static final AtomicLong DEBIT_REQUESTS = new AtomicLong();
+    static final AtomicLong PAYMENT_API_REQUESTS = new AtomicLong();
+    static final AtomicBoolean TOKEN_AVAILABLE = new AtomicBoolean(true);
+    static final AtomicBoolean DELAY_NEXT_PAYMENT_RESPONSE = new AtomicBoolean(false);
+    static final List<String> OPERATION_IDS = new CopyOnWriteArrayList<>();
+    private static final Map<String, PaymentRecord> OPERATIONS = new HashMap<>();
+    private record PaymentRecord(String account, long amount, String response) { }
+
+    static void resetPayments() {
+        synchronized (OPERATIONS) {
+            OPERATIONS.clear();
+            OPERATION_IDS.clear();
+            BALANCE.set(100_000);
+            BOB_BALANCE.set(100_000);
+            AVAILABLE.set(true);
+            TOKEN_AVAILABLE.set(true);
+            DELAY_NEXT_PAYMENT_RESPONSE.set(false);
+            DEBIT_REQUESTS.set(0);
+            PAYMENT_API_REQUESTS.set(0);
+        }
+    }
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final class Resources {
@@ -38,8 +63,10 @@ abstract class IntegrationInfrastructure {
                             return new MockResponse().setResponseCode(401);
                         }
                         TOKEN_REQUESTS.incrementAndGet();
+                        if (!TOKEN_AVAILABLE.get()) return json("{\"error\":\"invalid_client\"}").setResponseCode(401);
                         return json("{\"access_token\":\"test-service-token\",\"token_type\":\"Bearer\",\"expires_in\":300}");
                     }
+                    PAYMENT_API_REQUESTS.incrementAndGet();
                     if (!"Bearer test-service-token".equals(request.getHeader("Authorization"))) {
                         return new MockResponse().setResponseCode(401);
                     }
@@ -56,14 +83,29 @@ abstract class IntegrationInfrastructure {
                             var body = JSON.readTree(request.getBody().readUtf8());
                             String account = body.path("accountId").asText();
                             if (!"alice".equals(account) && !"bob".equals(account)) return new MockResponse().setResponseCode(400);
-                            AtomicLong balance = "bob".equals(account) ? BOB_BALANCE : BALANCE;
+                            String operationId = body.path("operationId").asText();
+                            if (operationId.isBlank()) return new MockResponse().setResponseCode(400);
                             long amount = body.get("amount").longValue();
-                            while (true) {
-                                long before = balance.get();
-                                if (amount > before) return json("{\"approved\":false,\"balance\":" + before + "}");
-                                if (balance.compareAndSet(before, before - amount)) {
-                                    return json("{\"approved\":true,\"balance\":" + (before - amount) + "}");
+                            OPERATION_IDS.add(operationId);
+                            synchronized (OPERATIONS) {
+                                PaymentRecord previous = OPERATIONS.get(operationId);
+                                if (previous != null) {
+                                    if (!previous.account().equals(account) || previous.amount() != amount)
+                                        return new MockResponse().setResponseCode(409);
+                                    return json(previous.response());
                                 }
+                                AtomicLong balance = "bob".equals(account) ? BOB_BALANCE : BALANCE;
+                                long before = balance.get();
+                                boolean approved = amount <= before;
+                                long remaining = approved ? before - amount : before;
+                                balance.set(remaining);
+                                String response = "{\"approved\":" + approved + ",\"balance\":" + remaining + "}";
+                                OPERATIONS.put(operationId, new PaymentRecord(account, amount, response));
+                                MockResponse result = json(response);
+                                if (DELAY_NEXT_PAYMENT_RESPONSE.getAndSet(false)) {
+                                    result.setBodyDelay(6, TimeUnit.SECONDS);
+                                }
+                                return result;
                             }
                         } catch (Exception ex) { return new MockResponse().setResponseCode(400); }
                     }
@@ -88,6 +130,7 @@ abstract class IntegrationInfrastructure {
         registry.add("spring.data.redis.host", Resources.REDIS::getHost);
         registry.add("spring.data.redis.port", () -> Resources.REDIS.getMappedPort(6379));
         registry.add("spring.security.oauth2.client.provider.keycloak.token-uri", () -> Resources.PAYMENTS.url("/token").toString());
+        registry.add("app.payment.timeout", () -> "PT5S");
         registry.add("app.payment.base-url", () -> Resources.PAYMENTS.url("/").toString().replaceFirst("/$", ""));
     }
 }

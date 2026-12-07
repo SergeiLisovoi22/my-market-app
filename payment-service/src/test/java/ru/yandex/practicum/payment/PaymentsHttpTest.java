@@ -49,20 +49,35 @@ class PaymentsHttpTest {
 
     @Test void balanceDebitDeclineAndValidationFollowContract() {
         balance("alice", 1000);
-        pay("{\"accountId\":\"alice\",\"amount\":400}").expectStatus().isOk().expectBody()
+        pay("{\"operationId\":\"first\",\"accountId\":\"alice\",\"amount\":400}").expectStatus().isOk().expectBody()
                 .jsonPath("$.approved").isEqualTo(true).jsonPath("$.balance").isEqualTo(600);
         balance("alice", 600);
         balance("bob", 1000);
-        pay("{\"accountId\":\"alice\",\"amount\":601}").expectStatus().isOk().expectBody()
+        pay("{\"operationId\":\"declined\",\"accountId\":\"alice\",\"amount\":601}").expectStatus().isOk().expectBody()
                 .jsonPath("$.approved").isEqualTo(false).jsonPath("$.balance").isEqualTo(600);
-        pay("{\"accountId\":\"alice\",\"amount\":-1}").expectStatus().isBadRequest();
+        pay("{\"operationId\":\"invalid\",\"accountId\":\"alice\",\"amount\":-1}").expectStatus().isBadRequest();
         pay("{}").expectStatus().isBadRequest();
-        pay("{\"amount\":1}").expectStatus().isBadRequest();
+        pay("{\"operationId\":\"no-account\",\"amount\":1}").expectStatus().isBadRequest();
+        pay("{\"accountId\":\"alice\",\"amount\":1}").expectStatus().isBadRequest();
         balance("alice", 600);
-        pay("{\"accountId\":\"alice\",\"amount\":600}").expectStatus().isOk().expectBody()
+        pay("{\"operationId\":\"second\",\"accountId\":\"alice\",\"amount\":600}").expectStatus().isOk().expectBody()
                 .jsonPath("$.approved").isEqualTo(true).jsonPath("$.balance").isEqualTo(0);
         balance("alice", 0);
         balance("bob", 1000);
+    }
+
+    @Test void idempotencyIsEnforcedOverHttp() {
+        String original = "{\"operationId\":\"replay-test\",\"accountId\":\"replay-user\",\"amount\":700}";
+        pay(original).expectStatus().isOk().expectBody()
+                .jsonPath("$.approved").isEqualTo(true).jsonPath("$.balance").isEqualTo(300);
+        pay("{\"operationId\":\"replay-other\",\"accountId\":\"replay-user\",\"amount\":100}")
+                .expectStatus().isOk();
+        pay(original).expectStatus().isOk().expectBody()
+                .jsonPath("$.approved").isEqualTo(true).jsonPath("$.balance").isEqualTo(300);
+        pay(original.replace("700", "701")).expectStatus().isEqualTo(409);
+        pay(original.replace("replay-user", "other-user")).expectStatus().isEqualTo(409);
+        balance("replay-user", 200);
+        balance("other-user", 1000);
     }
 
     @Test void deniesMissingInvalidExpiredWrongIssuerAudienceAndClientTokens() {

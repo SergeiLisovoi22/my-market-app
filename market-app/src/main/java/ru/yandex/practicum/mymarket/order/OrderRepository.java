@@ -7,4 +7,5 @@ import reactor.core.publisher.Mono;
 public interface OrderRepository extends ReactiveCrudRepository<PurchaseOrder, Long> {
     Flux<PurchaseOrder> findAllByUsernameOrderByIdDesc(String username);
     Mono<PurchaseOrder> findByIdAndUsername(long id, String username);
+    Mono<PurchaseOrder> findByOperationIdAndUsername(String operationId, String username);
 }

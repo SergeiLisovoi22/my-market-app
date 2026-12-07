@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Market Payments API
-  version: 2.0.0
+  version: 2.1.0
   description: Per-account educational payment service. Client identity is validated using OAuth2. All amounts are whole rubles.
 servers:
   - url: http://localhost:8081
@@ -37,7 +37,7 @@ paths:
     post:
       tags: [Payments]
       operationId: pay
-      summary: Debit the account if sufficient funds are available
+      summary: Idempotently debit the account if sufficient funds are available
       requestBody:
         required: true
         content:
@@ -57,6 +57,8 @@ paths:
                 $ref: '#/components/schemas/PaymentResponse'
         '400':
           description: Invalid payment amount or request
+        '409':
+          description: Operation id already used with a different account or amount
 components:
   securitySchemes:
     serviceOAuth:
@@ -76,8 +78,12 @@ components:
           minimum: 0
     PaymentRequest:
       type: object
-      required: [accountId, amount]
+      required: [operationId, accountId, amount]
       properties:
+        operationId:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]{1,64}$'
+          description: Stable idempotency key; reuse for every retry of the same purchase.
         accountId:
           type: string
           pattern: '^[a-zA-Z0-9_-]{1,64}$'

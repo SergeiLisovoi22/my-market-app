@@ -4,6 +4,13 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import ru.yandex.practicum.mymarket.order.CheckoutAttemptRepository;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.jsoup.Jsoup;
@@ -59,18 +66,19 @@ class ShopFlowReactiveIntegrationTest extends IntegrationInfrastructure {
     @Autowired CartLineRepository cartRepository;
     @Autowired OrderRepository orderRepository;
     @Autowired OrderLineRepository orderLineRepository;
+    @Autowired CheckoutAttemptRepository attemptRepository;
+    @Autowired ReactiveOAuth2AuthorizedClientService authorizedClients;
+    @Autowired ReactiveClientRegistrationRepository registrations;
     private ItemEntity ball;
     private ItemEntity cap;
 
     @BeforeEach void prepareCatalog() {
-        BALANCE.set(100_000);
-        BOB_BALANCE.set(100_000);
-        AVAILABLE.set(true);
-        DEBIT_REQUESTS.set(0);
+        resetPayments();
+        authorizedClients.removeAuthorizedClient("payments", "market-service").block(TIMEOUT);
         cache.invalidate();
         rawClient = rawClient.mutate().responseTimeout(TIMEOUT)
                 .codecs(c -> c.defaultCodecs().maxInMemorySize(2 * 1024 * 1024)).build();
-        orderLineRepository.deleteAll().then(orderRepository.deleteAll())
+        attemptRepository.deleteAll().then(orderLineRepository.deleteAll()).then(orderRepository.deleteAll())
                 .then(cartRepository.deleteAll()).then(itemRepository.deleteAll()).block(TIMEOUT);
         ball = itemRepository.save(new ItemEntity("Тестовый мяч", "Для футбола", "images/ball.svg", 1800)).block(TIMEOUT);
         cap = itemRepository.save(new ItemEntity("Тестовая кепка", "Для прогулок", "images/cap-red.svg", 1200)).block(TIMEOUT);
@@ -248,7 +256,15 @@ class ShopFlowReactiveIntegrationTest extends IntegrationInfrastructure {
         assertThat(DEBIT_REQUESTS.get()).isEqualTo(1);
         assertThat(orderRepository.count().block(TIMEOUT)).isZero();
         assertThat(orderLineRepository.count().block(TIMEOUT)).isZero();
+        assertThat(attemptRepository.count().block(TIMEOUT)).isZero();
         assertCart(1800, 1, 0);
+        changeCart(ball, "MINUS");
+        assertCart(0, 0, 0);
+        changeCart(ball, "PLUS");
+        BALANCE.set(100_000);
+        redirect(client.post().uri("/buy"));
+        assertThat(OPERATION_IDS).hasSize(2).doesNotHaveDuplicates();
+        assertThat(BALANCE.get()).isEqualTo(98_200);
     }
 
     @Test void unavailablePaymentDisablesBuyAndPreservesCart() {
@@ -263,6 +279,96 @@ class ShopFlowReactiveIntegrationTest extends IntegrationInfrastructure {
         assertThat(orderLineRepository.count().block(TIMEOUT)).isZero();
         assertThat(BALANCE.get()).isEqualTo(100_000);
         assertCart(1800, 1, 0);
+    }
+
+    @Test void timeoutAfterDebitKeepsSnapshotAndRetryCompletesExactlyOneOrder() {
+        changeCart(ball, "PLUS");
+        BALANCE.set(2000);
+        DELAY_NEXT_PAYMENT_RESPONSE.set(true);
+        client.post().uri("/buy").exchange().expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(BALANCE.get()).isEqualTo(200);
+        assertThat(DEBIT_REQUESTS.get()).isEqualTo(1);
+        assertThat(orderRepository.count().block(TIMEOUT)).isZero();
+        assertThat(orderLineRepository.count().block(TIMEOUT)).isZero();
+        assertThat(cart.getCart("alice").block(TIMEOUT).total()).isEqualTo(1800);
+        var pending = attemptRepository.findByUsername("alice").block(TIMEOUT);
+        assertThat(pending).isNotNull();
+        assertThat(OPERATION_IDS).containsExactly(pending.getOperationId());
+
+        // The cart is frozen and a later price change must not change the already submitted payment.
+        client.post().uri("/cart/items").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(BodyInserters.fromFormData("id", ball.getId().toString()).with("action", "PLUS"))
+                .exchange().expectStatus().isEqualTo(HttpStatus.CONFLICT);
+        database.sql("UPDATE items SET price = 2100 WHERE id = :id").bind("id", ball.getId())
+                .fetch().rowsUpdated().block(TIMEOUT);
+        Document view = html(client.get().uri("/cart/items"));
+        assertThat(view.selectFirst(".pending-payment").text()).contains("не подтверждён");
+        assertThat(view.select("form[action='/buy'] button[disabled]")).isEmpty();
+        assertThat(view.selectFirst("form[action='/buy'] h2").text()).isEqualTo("Итого: 1800 руб.");
+        URI location = redirect(client.post().uri("/buy"));
+        assertThat(follow(location).selectFirst("h3").text()).isEqualTo("Сумма: 1800 руб.");
+        assertThat(BALANCE.get()).isEqualTo(200);
+        assertThat(DEBIT_REQUESTS.get()).isEqualTo(2);
+        assertThat(OPERATION_IDS).containsExactly(pending.getOperationId(), pending.getOperationId());
+        assertThat(orderRepository.count().block(TIMEOUT)).isEqualTo(1);
+        assertThat(orderLineRepository.count().block(TIMEOUT)).isEqualTo(1);
+        assertThat(attemptRepository.count().block(TIMEOUT)).isZero();
+        assertCart(0, 0, 0);
+        client.post().uri("/buy").exchange().expectStatus().isBadRequest();
+        assertThat(DEBIT_REQUESTS.get()).isEqualTo(2);
+    }
+
+    @Test void tokenEndpoint401DisablesBuyAndDirectPostNeverReachesPaymentsThenRecovers() {
+        changeCart(ball, "PLUS");
+        // Warm the actual authorized-client cache, then explicitly remove the service token.
+        html(client.get().uri("/cart/items"));
+        OAuth2AuthorizedClient cached = authorizedClients.loadAuthorizedClient("payments", "market-service").block(TIMEOUT);
+        assertThat(cached).isNotNull();
+        authorizedClients.removeAuthorizedClient("payments", "market-service").block(TIMEOUT);
+        TOKEN_AVAILABLE.set(false);
+        long tokenRequestsBefore = TOKEN_REQUESTS.get();
+        long authorizedBefore = AUTHORIZED_REQUESTS.get();
+        long paymentRequestsBefore = PAYMENT_API_REQUESTS.get();
+        Document view = html(client.get().uri("/cart/items"));
+        assertThat(view.select("form[action='/buy'] button[disabled]")).hasSize(1);
+        assertThat(view.selectFirst(".payment-error").text()).contains("Сервис платежей недоступен");
+        assertThat(TOKEN_REQUESTS.get()).isGreaterThan(tokenRequestsBefore);
+        long afterView = TOKEN_REQUESTS.get();
+        client.post().uri("/buy").exchange().expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                .expectBody(String.class).value(body -> assertThat(body).contains("Сервис платежей недоступен"));
+        assertThat(TOKEN_REQUESTS.get()).isGreaterThan(afterView);
+        assertThat(AUTHORIZED_REQUESTS.get()).isEqualTo(authorizedBefore);
+        assertThat(PAYMENT_API_REQUESTS.get()).isEqualTo(paymentRequestsBefore);
+        assertThat(DEBIT_REQUESTS.get()).isZero();
+        assertThat(BALANCE.get()).isEqualTo(100_000);
+        assertThat(orderRepository.count().block(TIMEOUT)).isZero();
+        assertThat(orderLineRepository.count().block(TIMEOUT)).isZero();
+        assertThat(cart.getCart("alice").block(TIMEOUT).total()).isEqualTo(1800);
+        TOKEN_AVAILABLE.set(true);
+        assertThat(html(client.get().uri("/cart/items")).select("form[action='/buy'] button[disabled]")).isEmpty();
+        URI location = redirect(client.post().uri("/buy"));
+        assertThat(follow(location).selectFirst("h3").text()).isEqualTo("Сумма: 1800 руб.");
+        assertThat(DEBIT_REQUESTS.get()).isEqualTo(1);
+        assertThat(BALANCE.get()).isEqualTo(98_200);
+        assertThat(orderRepository.count().block(TIMEOUT)).isEqualTo(1);
+        assertThat(attemptRepository.count().block(TIMEOUT)).isZero();
+        assertCart(0, 0, 0);
+    }
+
+    @Test void expiredServiceTokenIsReplacedBeforeCallingPayments() {
+        changeCart(ball, "PLUS");
+        var registration = registrations.findByRegistrationId("payments").block(TIMEOUT);
+        var expired = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "expired-service-token",
+                Instant.now().minusSeconds(600), Instant.now().minusSeconds(300));
+        var principal = new UsernamePasswordAuthenticationToken("market-service", "unused");
+        authorizedClients.saveAuthorizedClient(new OAuth2AuthorizedClient(registration, principal.getName(), expired), principal)
+                .block(TIMEOUT);
+        long before = TOKEN_REQUESTS.get();
+        Document view = html(client.get().uri("/cart/items"));
+        assertThat(view.selectFirst(".payment-balance").text()).isEqualTo("Баланс: 100000 руб.");
+        assertThat(TOKEN_REQUESTS.get()).isGreaterThan(before);
+        OAuth2AuthorizedClient refreshed = authorizedClients.loadAuthorizedClient("payments", "market-service").block(TIMEOUT);
+        assertThat(refreshed.getAccessToken().getTokenValue()).isEqualTo("test-service-token");
     }
 
     @Test void catalogDetailAndCartUseRedisButCheckoutUsesCurrentDatabasePrice() {

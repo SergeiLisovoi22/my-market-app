@@ -29,7 +29,9 @@ public class PaymentOperations implements PaymentsApiDelegate {
                     if (body.getAmount() == null || body.getAmount() < 0) {
                         return Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid amount"));
                     }
-                    return service.pay(body.getAccountId(), body.getAmount())
+                    return service.pay(body.getOperationId(), body.getAccountId(), body.getAmount())
+                            .onErrorMap(PaymentConflictException.class, error ->
+                                    new ResponseStatusException(HttpStatus.CONFLICT, error.getMessage()))
                             .onErrorMap(IllegalArgumentException.class, error ->
                                     new ResponseStatusException(HttpStatus.BAD_REQUEST, error.getMessage()));
                 })

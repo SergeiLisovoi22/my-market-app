@@ -23,9 +23,9 @@ public class PaymentService {
                 .onErrorMap(error -> !(error instanceof PaymentException), error -> unavailable());
     }
 
-    public Mono<Void> pay(String username, long amount) {
-        // Never retry a debit automatically: a timeout does not prove that the debit failed.
-        return Mono.defer(() -> api.pay(new PaymentRequest().accountId(username).amount(amount))).timeout(timeout)
+    public Mono<Void> pay(String operationId, String username, long amount) {
+        // The persisted operation id is reused by checkout after an uncertain result.
+        return Mono.defer(() -> api.pay(new PaymentRequest().operationId(operationId).accountId(username).amount(amount))).timeout(timeout)
                 .filter(result -> result.getApproved() != null && result.getBalance() != null && result.getBalance() >= 0)
                 .switchIfEmpty(Mono.error(unavailable()))
                 .onErrorMap(error -> !(error instanceof PaymentException), error -> unavailable())

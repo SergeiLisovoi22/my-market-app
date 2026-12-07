@@ -25,10 +25,10 @@
                         <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
                             <div class="hstack gap-3">
                                 <input type="hidden" name="id" th:value="${item.id()}">
-                                <button type="submit" class="btn btn-outline-secondary" name="action" value="MINUS">-</button>
+                                <button th:disabled="${pending}" type="submit" class="btn btn-outline-secondary" name="action" value="MINUS">-</button>
                                 <span class="item-count" th:text="${item.count()}"></span>
-                                <button type="submit" class="btn btn-outline-secondary" name="action" value="PLUS">+</button>
-                                <button type="submit" class="btn btn-danger ms-auto bi bi-trash" name="action" value="DELETE"></button>
+                                <button th:disabled="${pending}" type="submit" class="btn btn-outline-secondary" name="action" value="PLUS">+</button>
+                                <button th:disabled="${pending}" type="submit" class="btn btn-danger ms-auto bi bi-trash" name="action" value="DELETE"></button>
                             </div>
                         </form>
                     </div>
@@ -41,9 +41,10 @@
                         <input type="hidden" th:name="${csrf.parameterName}" th:value="${csrf.token}">
                     <div class="hstack gap-3">
                         <h2 th:text="'Итого: '+${total}+' руб.'"></h2>
-                        <button class="btn btn-warning ms-auto" th:disabled="${!canBuy}">Купить</button>
+                        <button class="btn btn-warning ms-auto" th:disabled="${!canBuy}" th:text="${pending} ? 'Повторить оплату' : 'Купить'">Купить</button>
                     </div>
                 </form>
+                <div class="alert alert-info pending-payment" th:if="${pending}">Результат предыдущей оплаты ещё не подтверждён. Повторите оплату этой же покупки: повторного списания не будет. Изменение корзины временно недоступно.</div>
                 <p class="payment-balance" th:if="${balance != null}" th:text="'Баланс: '+${balance}+' руб.'"></p>
                 <div class="alert alert-warning payment-error" th:if="${paymentError != null}" th:text="${paymentError}"></div>
             </div>

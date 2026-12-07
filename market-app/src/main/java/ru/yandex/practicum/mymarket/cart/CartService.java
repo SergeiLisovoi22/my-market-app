@@ -60,6 +60,7 @@ public class CartService {
 
     public Mono<Void> change(String username, long itemId, CartAction action) {
         return lock.lock(username)
+                .then(Mono.defer(() -> lock.ensureNoPendingCheckout(username)))
                 .then(lines.findByUsernameAndItemId(username, itemId)
                         .flatMap(line -> updateExisting(line, action).thenReturn(true))
                         .defaultIfEmpty(false)

@@ -17,10 +17,11 @@ class OrderBatchReadTest {
         OrderRepository orders = mock(OrderRepository.class);
         OrderLineRepository lines = mock(OrderLineRepository.class);
         OrderService service = new OrderService(orders, lines, mock(CartLineRepository.class),
-                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class));
-        PurchaseOrder older = new PurchaseOrder("alice", 200);
+                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class),
+                mock(CheckoutAttemptRepository.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        PurchaseOrder older = new PurchaseOrder("alice", 200, "older");
         older.setId(1L);
-        PurchaseOrder newer = new PurchaseOrder("alice", 650);
+        PurchaseOrder newer = new PurchaseOrder("alice", 650, "newer");
         newer.setId(2L);
         when(orders.findAllByUsernameOrderByIdDesc("alice")).thenReturn(Flux.just(newer, older));
         when(lines.findByOrderIds(List.of(2L, 1L))).thenReturn(Flux.just(
@@ -42,7 +43,8 @@ class OrderBatchReadTest {
         OrderRepository orders = mock(OrderRepository.class);
         OrderLineRepository lines = mock(OrderLineRepository.class);
         OrderService service = new OrderService(orders, lines, mock(CartLineRepository.class),
-                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class));
+                mock(CartService.class), mock(CartLockService.class), mock(TransactionalOperator.class), mock(PaymentService.class),
+                mock(CheckoutAttemptRepository.class), new com.fasterxml.jackson.databind.ObjectMapper());
         when(orders.findAllByUsernameOrderByIdDesc("alice")).thenReturn(Flux.empty());
         StepVerifier.create(service.list("alice")).assertNext(all -> assertThat(all).isEmpty()).verifyComplete();
         verifyNoInteractions(lines);

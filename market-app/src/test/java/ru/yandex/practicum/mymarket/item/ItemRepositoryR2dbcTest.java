@@ -51,7 +51,7 @@ class ItemRepositoryR2dbcTest {
 
     @Test void databaseRejectsNegativeOrderTotal() {
         StepVerifier.create(database.sql("""
-                INSERT INTO purchase_orders (username, total_sum, created_at) VALUES ('alice', -1, CURRENT_TIMESTAMP)
+                INSERT INTO purchase_orders (username, total_sum, created_at, operation_id) VALUES ('alice', -1, CURRENT_TIMESTAMP, 'negative-test')
                 """).fetch().rowsUpdated())
                 .expectError(DataIntegrityViolationException.class).verify();
     }
